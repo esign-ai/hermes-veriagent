@@ -4,6 +4,6 @@
   "description": "VeriAgent Hermes Agent plugin - identity, certificate, and signing tools",
   "private": true,
   "dependencies": {
-    "@esign-cn/veriagent-core": "0.1.1"
+    "@esign-cn/veriagent-core": "0.1.2"
   }
 }
