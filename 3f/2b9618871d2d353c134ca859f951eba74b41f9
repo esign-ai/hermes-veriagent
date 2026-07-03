@@ -1,0 +1,14 @@
+package.json
+  h_7712bb8fac9dd9 2-3,7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.11",
+  "base_commit_sha": "3f2b9618871d2d353c134ca859f951eba74b41f9",
+  "prompts": {},
+  "humans": {
+    "h_7712bb8fac9dd9": {
+      "author": "VeriAgent-Code <jiangling@veriagent.ai>"
+    }
+  }
+}
