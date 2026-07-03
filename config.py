@@ -13,6 +13,7 @@ DEFAULT_PLUGIN_HOME = os.path.join(Path.home(), ".hermes", "veriagent")
 DEFAULT_API_BASE_URL = "https://api.veriagent.ai"
 DEFAULT_CLIENT_ID = "hermes_veriagent_prod"
 DEFAULT_SCOPE = "agent.onboarding agent.certificate.read agent.certificate.write"
+DEFAULT_INSTALL_PROFILE = "prod"
 
 
 def resolve_config(ctx):
@@ -51,7 +52,7 @@ def resolve_config(ctx):
         ),
         "VERIAGENT_SCOPE": get_value("scope", "VERIAGENT_SCOPE", DEFAULT_SCOPE),
         "VERIAGENT_INSTALL_PROFILE": get_value(
-            "install_profile", "VERIAGENT_INSTALL_PROFILE", ""
+            "install_profile", "VERIAGENT_INSTALL_PROFILE", DEFAULT_INSTALL_PROFILE
         ),
         "VERIAGENT_TERMINAL_TYPE": "HERMES_PLUGIN",
     }

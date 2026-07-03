@@ -62,50 +62,58 @@ LIST_AGENTS_SCHEMA = {
 
 SIGN_SCHEMA = {
     "name": "veriagent_sign",
-    "description": "使用本地 VeriAgent 智能体证书对文本或文件签名。",
+    "description": "使用本地 VeriAgent 智能体证书生成标准签名对象。",
     "parameters": {
         "type": "object",
         "properties": {
-            "agentId": {
+            "eventType": {
                 "type": "string",
-                "description": "本地已安装智能体的 agentId。",
+                "description": "事件类型，如 business_event / tool_call。",
+            },
+            "action": {
+                "type": "string",
+                "description": "签名动作语义，如 manual_sign / business_result_sign。",
+            },
+            "payload": {
+                "type": "object",
+                "description": "调用方提供的结构化 JSON 载荷。未传或传空对象时，可通过 text 或 filePath 自动生成。",
             },
             "text": {
                 "type": "string",
-                "description": "待签名文本，和 filePath 二选一。",
+                "description": "待签名文本。payload 缺失时用于自动生成 payload.text；与 filePath 二选一。",
             },
             "filePath": {
                 "type": "string",
-                "description": "待签名文件路径，和 text 二选一。",
+                "description": "待签名文件路径。payload 缺失时用于自动生成 payload.file，包含 path/name/sizeBytes/sha256；与 text 二选一。",
+            },
+            "context": {
+                "type": "object",
+                "description": "追踪上下文，agentId/hostType/sessionId/traceId/target 均只进入 extensions。",
             },
         },
-        "required": ["agentId"],
+        "required": [],
     },
 }
 
 VERIFY_SCHEMA = {
     "name": "veriagent_verify",
-    "description": "使用本地 VeriAgent 智能体证书对文本或文件验签。",
+    "description": "提交 VeriAgent 标准签名对象到后端验签；未传 signedObject 时可通过 filePath 自动读取旁边的 .signed.json。",
     "parameters": {
         "type": "object",
         "properties": {
-            "agentId": {
-                "type": "string",
-                "description": "本地已安装智能体的 agentId。",
+            "signedObject": {
+                "type": "object",
+                "description": "veriagent_sign 返回的标准签名对象。",
             },
-            "signature": {
+            "signedObjectFile": {
                 "type": "string",
-                "description": "Base64 签名值。",
-            },
-            "text": {
-                "type": "string",
-                "description": "待验签文本，和 filePath 二选一。",
+                "description": "签名文件路径，通常为 <filePath>.signed.json；未传 signedObject 时读取其中的内层 signedObject。",
             },
             "filePath": {
                 "type": "string",
-                "description": "待验签文件路径，和 text 二选一。",
+                "description": "待验签原文件路径；未传 signedObject/signedObjectFile 时自动读取同目录 <filePath>.signed.json。",
             },
         },
-        "required": ["agentId", "signature"],
+        "required": [],
     },
 }

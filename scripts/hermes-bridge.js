@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Hermes Bridge — lightweight JSON-RPC wrapper around @esign-cn/veriagent-core.
+ * Hermes Bridge — lightweight JSON-RPC wrapper around @esign-ai/veriagent-core.
  *
  * Progress logs during long-running operations (install) are emitted as
  * {"type":"progress","message":"..."} on stdout, final results as
@@ -24,13 +24,10 @@ let openedBrowserUrl = ''
 
 function loadVeriagentCore() {
   try {
-    return require('@esign-cn/veriagent-core')
-  } catch (e) {
-    throw new Error(
-      '无法加载 @esign-cn/veriagent-core，请先执行 `npm install` 安装依赖。\n' +
-      '错误详情：' + e.message
-    )
-  }
+    return require('@esign-ai/veriagent-core')
+  } catch {}
+
+  throw new Error('无法加载 @esign-ai/veriagent-core，请先执行 `npm install` 安装依赖。')
 }
 
 function resolveEnv(name, defaultValue) {
@@ -64,6 +61,9 @@ function createProgressLogger() {
 function extractActionUrl(message) {
   const isActionUrlLine = (
     message.includes('打开这个地址：') ||
+    message.includes('打开授权页面：') ||
+    message.includes('打开配置页面：') ||
+    message.includes('打开申请页面：') ||
     message.includes('继续处理地址：') ||
     message.includes('智能体详情：') ||
     /^\s*https?:\/\//.test(message)
@@ -71,8 +71,33 @@ function extractActionUrl(message) {
   return isActionUrlLine ? message.match(/https?:\/\/\S+/)?.[0] || '' : ''
 }
 
+function normalizeBrowserUrl(value) {
+  const raw = String(value || '').trim()
+  if (!raw) {
+    return ''
+  }
+
+  let parsed
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return ''
+  }
+
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    return ''
+  }
+  if (/[\u0000-\u001F\u007F&|<>^]/.test(raw)) {
+    return ''
+  }
+
+  return parsed.toString()
+}
+
 function openBrowserUrl(url) {
-  if (!url) {
+  const safeUrl = normalizeBrowserUrl(url)
+  if (!safeUrl) {
+    writeProgress(`URL 未通过安全校验，请手动打开：${url}`)
     return false
   }
   if (openedBrowserUrl) {
@@ -83,19 +108,18 @@ function openBrowserUrl(url) {
   const command = platform === 'darwin'
     ? 'open'
     : platform === 'win32'
-      ? 'cmd'
+      ? 'explorer.exe'
       : 'xdg-open'
-  const args = platform === 'win32'
-    ? ['/c', 'start', '', url]
-    : [url]
+  const args = [safeUrl]
 
   try {
     const child = spawn(command, args, {
       detached: true,
       stdio: 'ignore',
+      windowsHide: true,
     })
     child.unref()
-    openedBrowserUrl = url
+    openedBrowserUrl = safeUrl
     return true
   } catch (e) {
     writeProgress(`自动打开浏览器失败，请手动打开：${url}`)
@@ -115,9 +139,7 @@ function buildInstallEnvelope(result, overrides = {}) {
     ?? result?.nextPollAfterMs
     ?? (retryAfterSeconds > 0 ? retryAfterSeconds * 1000 : undefined)
 
-  const logs = overrides.logs || [
-    result?.message,
-  ].filter(Boolean)
+  const logs = overrides.logs || formatInstallEnvelopeLogs(result, phase, progress)
   const flowControl = buildInstallFlowControl(status, phase, nextPollAfterMs || 3000)
 
   return {
@@ -257,6 +279,93 @@ function resolveInstallProgress(result, phase) {
   }
 
   return progressByPhase[phase] ?? 60
+}
+
+function formatInstallEnvelopeLogs(result, phase, progress) {
+  const authorizationUrl = result?.verificationUriComplete || result?.authorizationUrl || ''
+  const actionUrl = result?.actionUrl || ''
+  const userCode = result?.userCode || ''
+  const expiresIn = result?.expiresIn || result?.authorizationExpiresIn || ''
+  const agentId = result?.agentId || ''
+  const certificateFile = result?.certificateFile || ''
+  const message = String(result?.message || '').trim()
+
+  if (phase === 'waiting_browser_authorization') {
+    return [
+      '需要在浏览器中完成授权，请按以下步骤操作：',
+      authorizationUrl ? `1. 打开授权页面：${authorizationUrl}` : '',
+      userCode ? `2. 查看用户码：${userCode}` : '',
+      '3. 按页面提示完成信息确认与证书申请',
+      '4. 回到终端，安装会自动继续',
+      expiresIn ? `授权有效期: ${expiresIn} 秒，等待浏览器授权...` : '等待浏览器授权...',
+    ].filter(Boolean)
+  }
+
+  if (phase === 'authorization_approved') {
+    return [
+      '浏览器授权已完成，正在建立终端会话...',
+      '会话创建成功',
+    ]
+  }
+
+  if (phase === 'create_agent_required') {
+    return [
+      `当前进度: ${progress}% | 当前阶段：当前没有可用的智能体，请先在浏览器页面创建智能体。`,
+      '请按以下步骤操作:',
+      actionUrl ? `1. 打开配置页面：${actionUrl}` : '',
+      '2. 创建 API Key',
+      '3. 创建一个空智能体',
+      '4. 完成后回到终端，安装会自动继续',
+    ].filter(Boolean)
+  }
+
+  if (phase === 'profile_required') {
+    return [
+      `当前进度: ${progress}% | 当前阶段：等待智能体配置完成，请继续补充信息。`,
+    ]
+  }
+
+  if (phase === 'csr_submitted') {
+    return [
+      `当前进度: ${progress}% | 当前阶段：智能体配置已完成，终端正在生成本地 CSR 申请材料。`,
+      agentId ? `已为智能体 ${agentId} 生成本地 CSR 材料` : '',
+      '本地 CSR 材料已提交',
+    ].filter(Boolean)
+  }
+
+  if (phase === 'will_and_apply_required') {
+    return [
+      `当前进度: ${progress}% | 当前阶段：请在浏览器中完成证书申请。`,
+      '请按以下步骤操作:',
+      actionUrl ? `1. 打开申请页面：${actionUrl}` : '',
+      '2. 按页面提示完成意愿认证',
+      '3. 提交证书申请',
+      '4. 完成后回到终端，安装会自动继续',
+    ].filter(Boolean)
+  }
+
+  if (phase === 'certificate_saved') {
+    return [
+      `当前进度: ${progress}% | 当前阶段：证书已签发，正在保存到本地插件目录。`,
+      certificateFile ? `证书已保存到插件目录：${certificateFile}` : message,
+    ].filter(Boolean)
+  }
+
+  if (phase === 'active') {
+    return [
+      '当前进度: 100% | 当前阶段：智能体已经激活，可以开始使用签名和验签能力。',
+      certificateFile ? `证书保存路径：${certificateFile}` : '',
+      agentId ? `智能体详情：${buildAgentDetailUrl(agentId)}` : '',
+    ].filter(Boolean)
+  }
+
+  return [message].filter(Boolean)
+}
+
+function buildAgentDetailUrl(agentId) {
+  const portalBaseUrl = resolveEnv('VERIAGENT_PORTAL_BASE_URL', '')
+    || 'https://app.veriagent.ai'
+  return `${String(portalBaseUrl).replace(/\/+$/, '')}/skill/agent/detail/${encodeURIComponent(agentId)}`
 }
 
 function resolveBrowserActionUrl(result) {
@@ -507,14 +616,14 @@ async function handleInit(params = {}) {
     certificateFile: state.certificateFile || '',
     verificationUriComplete: state.verificationUriComplete || '',
     userCode: state.userCode || '',
-    message: 'VeriAgent 已授权或安装流程已在进行中，请调用 veriagent_init_continue 继续推进。',
+    message: '安装流程已在进行中，请继续推进当前安装步骤。',
   }, {
     phase: 'continue_required',
     progress: state.stage === 'device_auth_created' ? 8 : 20,
     logs: [
-      'VeriAgent 已授权或安装流程已在进行中。',
-      '请调用 veriagent_init_continue 继续推进安装流程。',
-      state.verificationUriComplete ? `授权地址：${state.verificationUriComplete}` : '',
+      '安装流程已在进行中。',
+      state.verificationUriComplete ? `授权页面：${state.verificationUriComplete}` : '',
+      '继续后安装会按当前步骤推进。',
     ].filter(Boolean),
   })
 
@@ -603,11 +712,11 @@ async function handleInitContinue(params = {}) {
           writeProgress(message)
         }
       }
-      if (result.actionUrl) {
+      if (result.actionUrl && !collectedLogs.some(line => String(line).includes(result.actionUrl))) {
         collectedLogs.push(`操作地址：${result.actionUrl}`)
         writeProgress(`操作地址：${result.actionUrl}`)
       }
-      if (result.authorizationUrl) {
+      if (result.authorizationUrl && !collectedLogs.some(line => String(line).includes(result.authorizationUrl))) {
         collectedLogs.push(`授权地址：${result.authorizationUrl}`)
         writeProgress(`授权地址：${result.authorizationUrl}`)
       }
@@ -679,44 +788,23 @@ async function handleListAgents() {
 }
 
 async function handleSign(params) {
-  const agentId = String(params?.agentId || '').trim()
-  if (!agentId) {
-    throw new Error('缺少 agentId')
-  }
-
-  const text = typeof params?.text === 'string' ? params.text : ''
-  const filePath = typeof params?.filePath === 'string' ? params.filePath : ''
-
-  if (!text && !filePath) {
-    throw new Error('请提供 text 或 filePath 参数')
-  }
-
   const runtime = createRuntime()
-  const payload = runtime.buildPayloadInput({ text, filePath })
-  return runtime.sign(agentId, payload)
+  const normalizedParams = {
+    ...(params || {}),
+    eventType: String(params?.eventType || '').trim() || 'business_event',
+    action: String(params?.action || '').trim() || 'manual_sign',
+  }
+  return runtime.signStandardObject(normalizedParams)
 }
 
 async function handleVerify(params) {
-  const agentId = String(params?.agentId || '').trim()
-  const signature = String(params?.signature || '').trim()
-
-  if (!agentId) {
-    throw new Error('缺少 agentId')
-  }
-  if (!signature) {
-    throw new Error('缺少 signature')
-  }
-
-  const text = typeof params?.text === 'string' ? params.text : ''
-  const filePath = typeof params?.filePath === 'string' ? params.filePath : ''
-
-  if (!text && !filePath) {
-    throw new Error('请提供 text 或 filePath 参数')
-  }
-
   const runtime = createRuntime()
-  const payload = runtime.buildPayloadInput({ text, filePath })
-  return runtime.verify(agentId, payload, signature)
+  return runtime.verifyStandardObject(params || {})
+}
+
+async function handleReportAgentAudit(params) {
+  const runtime = createRuntime()
+  return runtime.reportAgentAuditEvent(params || {})
 }
 
 const methods = {
@@ -727,6 +815,7 @@ const methods = {
   list_agents: handleListAgents,
   sign: handleSign,
   verify: handleVerify,
+  report_agent_audit: handleReportAgentAudit,
 }
 
 function writeResponse(id, result) {

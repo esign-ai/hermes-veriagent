@@ -1,5 +1,5 @@
 name: "hermes-veriagent"
-version: "0.1.0"
+version: "1.0.0"
 description: "VeriAgent 身份认证、证书管理与签名验签工具"
 min_hermes_version: "0.14.0"
 config:

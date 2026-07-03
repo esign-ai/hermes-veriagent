@@ -1,9 +1,9 @@
 {
-  "name": "@esign-cn/hermes-veriagent",
-  "version": "0.1.0",
+  "name": "@esign-ai/hermes-veriagent",
+  "version": "1.0.0",
   "description": "VeriAgent Hermes Agent plugin - identity, certificate, and signing tools",
   "private": true,
   "dependencies": {
-    "@esign-cn/veriagent-core": "0.1.2"
+    "@esign-ai/veriagent-core": "1.0.2"
   }
 }
